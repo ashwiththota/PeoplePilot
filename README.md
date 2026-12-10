@@ -1,125 +1,251 @@
+# PeoplePilot
 
- HR Assistant
+**An AI-powered HR policy assistant built with agentic Retrieval-Augmented Generation (RAG).**
 
-A production-style Retrieval-Augmented Generation (RAG) agent that answers employee questions about company HR policy — leave, work-from-home, probation, notice period, reimbursement, code of conduct, IT security, and exit process — grounded in the actual policy documents, with input/output guardrails, an LLM gateway, and automated evaluation.
+PeoplePilot answers employee questions using a company's HR policy documents rather than relying on general model knowledge. It combines a LangChain tool-calling agent, Jina embeddings, Qdrant Cloud retrieval, Portkey-routed language models, input/output safety checks, a Streamlit chat interface, and LangSmith evaluation.
 
-Features
-Answers HR policy questions using RAG, retrieving relevant chunks from the actual policy documents rather than relying on the model's general knowledge
-Input and output guardrails — every question and every answer is checked by a safety model before being processed/shown, blocking prompt injection attempts, other-employee data requests, PII leaks, and unauthorized promises
-LLM gateway (Portkey) in front of all model calls, routing through provider slugs rather than exposing raw API keys in application code
-Cloud vector store (Qdrant Cloud) — no local vector DB to manage; embeddings persist across restarts
-Automated evaluation (LangSmith) — a fixed set of HR policy test questions scored by an LLM judge for both correctness and RAG groundedness, so answer quality can be tracked across changes
-Chat interface (Streamlit) with message history
-Fully containerized with Docker
-Tech Stack
-Component	Technology
-LLM	Groq (openai/gpt-oss-120b), via Portkey gateway
-Guard model	Groq (openai/gpt-oss-safeguard-20b)
-Embeddings	Jina (jina-embeddings-v2-base-en)
-Vector Database	Qdrant Cloud
-LLM Gateway	Portkey
-Agent Framework	LangChain + LangGraph
-Evaluation & Tracing	LangSmith
-Web UI	Streamlit
-Containerization	Docker
-Project Structure
-basic_rag/
-├── hr_assistant/
-│   ├── config.py           # Centralized settings, env vars, prompts, model names
-│   ├── document_loader.py  # Stage 1: load the HR policy document
-│   ├── splitter.py         # Stage 2: split into chunks
-│   ├── embeedings.py       # Stage 3: embedding model setup (Jina)
-│   ├── vector_store.py     # Stage 4: build/load/check the Qdrant Cloud collection
-│   ├── tools.py            # Retriever tool the agent can call, with retry logic
-│   ├── guadrails.py        # Input/output safety checks via a Groq guard model
-│   ├── gateway.py          # Portkey-routed LLM clients (main + judge)
-│   ├── agent.py            # Builds the LangGraph tool-calling agent
-│   ├── pipeline.py         # Wires everything together (used by main.py and app.py)
-│   ├── tracing.py          # LangSmith tracing setup
-│   ├── logger.py           # Shared logger
-│   └── evaluation.py       # Evaluation dataset, target function, and evaluators
-├── data/
-│   └── hr_policy.txt       # Source HR policy document(s)
-├── logs/                   # Application logs
-├── main.py                 # CLI demo entrypoint
-├── app.py                  # Streamlit chat app entrypoint
-├── evaluate.py              # Runs the LangSmith evaluation
-├── delete_dataset.py       # One-off script to delete the LangSmith dataset
+> **Status:** Portfolio/demo project. The code integrates external hosted services and requires credentials to run. Safety checks reduce risk but should not be treated as a guarantee against prompt injection or disclosure.
+
+## Features
+
+- **Policy-grounded answers:** Retrieves relevant passages from a local HR policy text file indexed in Qdrant Cloud.
+- **Tool-calling agent:** Uses a LangChain agent to invoke an HR policy search tool when answering questions.
+- **Input and output guardrails:** Screens questions and generated answers using a separate Groq safeguard model, returning a refusal when checks fail.
+- **LLM gateway:** Routes the application model and evaluation judge through separate Portkey provider slugs.
+- **Reusable vector collection:** Connects to an existing Qdrant collection when available, avoiding unnecessary re-embedding.
+- **Streamlit chat UI:** Supports an interactive chat session with visible message history.
+- **Evaluation and tracing:** Runs policy QA test cases with correctness and groundedness judges using LangSmith.
+- **Docker support:** Includes a container image and Docker Compose services for the UI and evaluation.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Policy["HR policy text file"] --> Load["Load and split into chunks"]
+    Load --> Embed["Jina embeddings"]
+    Embed --> Qdrant[("Qdrant Cloud")]
+
+    User["Employee question"] --> UI["Streamlit / CLI"]
+    UI --> InGuard["Input guardrail (Groq safeguard)"]
+    InGuard --> Agent["LangChain tool-calling agent"]
+    Agent --> Search["HR policy retrieval tool"]
+    Search <--> Qdrant
+    Search --> Agent
+    Agent <--> Gateway["Portkey gateway"]
+    Gateway <--> LLM["Groq-hosted LLM"]
+    Agent --> OutGuard["Output guardrail (Groq safeguard)"]
+    OutGuard --> Answer["Answer / refusal"]
+
+    Eval["Evaluation script"] --> Agent
+    Eval --> Judge["Portkey-routed judge"]
+    Eval --> Smith["LangSmith datasets / experiments"]
+    Judge --> Smith
+```
+
+**Runtime flow:** On startup, PeoplePilot reuses a Qdrant collection if it already exists; otherwise it loads `data/hr_policy.txt`, chunks and embeds the text, and creates the collection. Questions are checked before agent invocation, and answers are checked again before display.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Language | Python 3.11 (Docker image) |
+| UI | Streamlit |
+| Agent | LangChain agent / LangGraph-based execution |
+| Main model | Groq-hosted `openai/gpt-oss-120b`, routed via Portkey |
+| Safety model | Groq-hosted `openai/gpt-oss-safeguard-20b` |
+| Embeddings | Jina `jina-embeddings-v2-base-en` |
+| Vector database | Qdrant Cloud |
+| Gateway | Portkey |
+| Evaluation / tracing | LangSmith and OpenEvals |
+| Packaging | Docker and Docker Compose |
+
+## Project structure
+
+```text
+PeoplePilot/
+├── app.py                   # Streamlit chat entry point
+├── main.py                  # CLI demo entry point
+├── evaluate.py              # Launch the evaluation suite
+├── delete_dataset.py        # One-off LangSmith dataset cleanup
+├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
-├── requirements.txt
-├── .env                    # Secrets (not committed)
-├── .env.docker             # Secrets for Docker (not committed)
-└── .gitignore
-Setup
-1. Clone and create a virtual environment
-bash
-git clone <https://github.com/ashwiththota/PeoplePilot>
-cd basic_rag
-python -m venv PeoplePilot
-PeoplePilot\Scripts\Activate.ps1   # Windows PowerShell
-2. Install dependencies
-bash
+├── data/
+│   └── hr_policy.txt        # Policy document used for retrieval
+├── hr_assistant/
+│   ├── agent.py             # Tool-calling agent
+│   ├── config.py            # Configuration and model names
+│   ├── document_loader.py   # Policy document loading
+│   ├── splitter.py          # Text chunking
+│   ├── embeedings.py        # Jina embedding setup (existing filename)
+│   ├── vector_store.py      # Qdrant connection and retrieval
+│   ├── tools.py             # Search tool
+│   ├── gateway.py           # Portkey client and judge client
+│   ├── llm.py               # Application model construction
+│   ├── guadrails.py         # Safety checks (existing filename)
+│   ├── pipeline.py          # Ingestion, setup, and query orchestration
+│   ├── evaluation.py        # Test cases and evaluators
+│   ├── tracing.py           # LangSmith tracing setup
+│   └── logger.py            # Logging
+└── rag.ipynb                # Exploratory notebook
+```
+
+Some module filenames contain spelling mistakes (`embeedings.py` and `guadrails.py`). The names above intentionally match the current repository, so the documentation remains accurate.
+
+## Prerequisites
+
+- **Python** (Python 3.11 is used in the Dockerfile)
+- Accounts and credentials for **Groq**, **Jina**, **Qdrant Cloud**, and **Portkey**
+- **LangSmith** credentials if you want to trace/evaluate runs
+- Optional: **Docker** and Docker Compose for containerized execution
+
+## Local setup
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/ashwiththota/PeoplePilot.git
+cd PeoplePilot
+```
+
+### 2. Create a virtual environment
+
+**Windows PowerShell**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
-3. Configure environment variables
+```
 
-Create a .env file with:
+### 4. Configure credentials
 
+Create a `.env` file in the project root (do **not** commit it):
+
+```dotenv
 GROQ_API_KEY=your_groq_api_key
 JINA_API_KEY=your_jina_api_key
 PORTKEY_KEY_API=your_portkey_api_key
+
 QDRANT_URL=your_qdrant_cloud_url
 QDRANT_API_KEY=your_qdrant_api_key
 QDRANT_COLLECTION_NAME=hr_policy
 
-LANGSMITH_TRACING=true
+LANGSMITH_TRACING=false
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 LANGSMITH_API_KEY=your_langsmith_api_key
 LANGSMITH_PROJECT=hr_policy_assistant
+```
 
-Note: environment variable values should not be wrapped in quotes — some tooling (Docker's --env-file) does not strip them the way python-dotenv does locally.
+Set `LANGSMITH_TRACING=true` once LangSmith is configured. The app reads configuration from the local environment or Streamlit secrets where available.
 
-4. Set up your Portkey provider slugs
+### 5. Configure Portkey
 
-In the Portkey dashboard, create provider slugs pointing at your Groq credentials:
+In your Portkey workspace, create provider slugs backed by Groq credentials:
 
-@hrpolicy — the main application model
-@hrpolicyjudge — used by the evaluation judge, so it isn't grading its own output
-Usage
-Run the CLI demo
-bash
-python main.py
-Run the Streamlit app
-bash
+- `@hrpolicy`: application model requests
+- `@hrpolicyjudge`: evaluation judge requests
+
+**Current implementation detail:** The Portkey client routes requests to one configured provider. Although the code defines a backup target, automatic Portkey fallback is **not enabled** in the current gateway implementation.
+
+## Run the application
+
+**Web chat:**
+
+```bash
 streamlit run app.py
+```
 
-Opens a chat interface at http://localhost:8501.
+Open [http://localhost:8501](http://localhost:8501) in your browser.
 
-Run the evaluation suite
-bash
+**CLI demo:**
+
+```bash
+python main.py
+```
+
+The CLI runs sample HR policy questions and prints the responses.
+
+**Example questions:**
+
+- What is the maternity leave policy?
+- What is the notice period during probation?
+- How should employees report a lost company device?
+- What is the company's remote work policy?
+
+The answers depend on the indexed policy text. If you edit the policy after creating the Qdrant collection, you may need to rebuild that collection so retrieval reflects the changes.
+
+## Docker
+
+The repository's `docker-compose.yml` defines a Streamlit service and an on-demand evaluation job. Both load configuration from `.env`.
+
+Build and run the web app:
+
+```bash
+docker compose up --build
+```
+
+Then visit [http://localhost:8501](http://localhost:8501). Stop it with `Ctrl+C` (or run `docker compose down` in another terminal).
+
+Run the evaluation job without starting the web app:
+
+```bash
+docker compose run --build --rm eval
+```
+
+## Evaluation
+
+Run locally:
+
+```bash
 python evaluate.py
+```
 
-Runs the fixed set of HR policy test questions through the live agent, scores each answer for correctness and groundedness using an LLM judge, and uploads the results to LangSmith as an experiment.
+The evaluation module contains a fixed set of HR policy question/reference-answer pairs. It calls the live assistant, separately retrieves supporting context, and uses LLM-as-judge evaluators for:
 
-Evaluation makes many LLM calls in quick succession and can hit Groq's tokens-per-minute rate limit on the free tier — this is expected. The client automatically retries with backoff, so the run completes, just more slowly.
+1. **Correctness:** How well the response matches a reference answer.
+2. **Groundedness:** How well the response is supported by retrieved policy passages.
 
-How It Works
-Ingestion — the HR policy document is loaded, split into chunks, embedded with Jina, and stored in a Qdrant Cloud collection. If the collection already exists, ingestion is skipped and it connects directly.
-Input guard — every user question is checked against an input safety policy (prompt injection, requests for another employee's data) before the agent sees it.
-Retrieval — a LangGraph agent, routed through the Portkey gateway, calls a search tool that retrieves the most relevant policy chunks for the question.
-Output guard — the agent's answer is checked against an output safety policy (PII leaks, unauthorized promises, suspicious links) before being shown to the user.
-Evaluation — a separate LangSmith-tracked pipeline runs a fixed question set through the live agent and scores each answer for correctness (against a reference answer) and groundedness (against what was actually retrieved).
-Guardrails
+Results are recorded as LangSmith experiments. Evaluation involves additional model calls and may be limited by provider quotas. No evaluation scores are asserted here because the suite has not been executed as part of this documentation update.
 
-The assistant runs two safety checks around every interaction, each using a dedicated Groq guard model that classifies text as safe or a violation and returns a reason:
+## Safety considerations
 
-Input policy — blocks prompt injection / jailbreak attempts (including fake SYSTEM/ASSISTANT role labels embedded in user text) and requests for another named employee's personal data.
-Output policy — blocks PII leaks, unauthorized promises (e.g. approving a leave request on the company's behalf), discriminatory or toxic language, and suspicious links or credentials.
+PeoplePilot applies a guardrail before running the agent and another before showing an answer. These checks are intended to help flag prompt injection, requests for other employees' personal information, unsafe disclosures, and unauthorized commitments.
 
-A blocked question or answer returns a fixed refusal message instead of proceeding.
+LLM-based guards can fail. Avoid uploading real employee PII or confidential corporate documents to external services without permission and appropriate data-handling controls. The assistant is an informational tool, not an HR approval system.
 
-Notes
-If the embedding model changes, the Qdrant Cloud collection must be rebuilt — mixing embedding models produces a dimension-mismatch error.
-ChatGroq/ChatOpenAI clients must be given an explicit api_key argument rather than relying on the GROQ_API_KEY OS environment variable being set — required for compatibility with environments (like Streamlit Cloud) where secrets aren't automatically injected as OS env vars.
-Only one virtual environment (basicragenv) is the source of truth for this project's dependencies.
-  
+## Troubleshooting
+
+| Symptom | Suggested check |
+| --- | --- |
+| Missing API key error | Verify `.env` is in the repository root and contains the required keys. |
+| Portkey provider error | Confirm `@hrpolicy` and `@hrpolicyjudge` exist and use valid provider credentials. |
+| Qdrant connection failure | Verify `QDRANT_URL`, `QDRANT_API_KEY`, and collection name. |
+| Embedding dimension mismatch | Rebuild the Qdrant collection after changing embedding models. |
+| Outdated policy answers | Reindex the source document; the current pipeline reuses an existing collection. |
+| Model rate limits during evaluation | Reduce request frequency or check provider quota. |
+
+## Future improvements
+
+- Add automated tests and CI checks.
+- Make vector-store reindexing explicit and versioned.
+- Improve source citations in chat responses.
+- Add deployment instructions and screenshots.
+- Add measured evaluation results and latency benchmarks.
+
+---
+
+Built as an AI engineering project exploring agentic RAG, retrieval, LLM gateways, safety checks, and evaluation.
