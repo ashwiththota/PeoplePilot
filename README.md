@@ -249,3 +249,25 @@ LLM-based guards can fail. Avoid uploading real employee PII or confidential cor
 ---
 
 Built as an AI engineering project exploring agentic RAG, retrieval, LLM gateways, safety checks, and evaluation.
+
+
+## Deploy on Streamlit Community Cloud
+
+1. Sign in with GitHub at [share.streamlit.io](https://share.streamlit.io) and connect the `ashwiththota` account.
+2. Select **Create app** and choose **Existing app**. Set repository `ashwiththota/PeoplePilot`, branch `main`, and main file `app.py`.
+3. Under **Advanced settings**, select **Python 3.11** and paste your credentials into the private **Secrets** field using the following TOML format (replace placeholders only in Streamlit Cloud):
+
+   ```toml
+   GROQ_API_KEY = "your_groq_api_key"
+   JINA_API_KEY = "your_jina_api_key"
+   PORTKEY_KEY_API = "your_portkey_api_key"
+   QDRANT_URL = "your_qdrant_url"
+   QDRANT_API_KEY = "your_qdrant_api_key"
+   QDRANT_COLLECTION_NAME = "hr_policy"
+   LANGSMITH_TRACING = "false"
+   ```
+
+4. Ensure your Portkey workspace includes the `@hrpolicy` provider. The `@hrpolicyjudge` provider is only needed for evaluation.
+5. Save the advanced settings and click **Deploy**. Test the app with an HR policy question.
+
+**Keep secrets private:** Never commit `.env` or `.streamlit/secrets.toml`. Local configuration uses `.env`; Streamlit Cloud stores the TOML values in its own secrets manager. If Qdrant already has an indexed collection, the app reuses it.
