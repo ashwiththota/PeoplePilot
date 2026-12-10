@@ -20,4 +20,4 @@ def get_embeddings_model():
     """
     logger.info("Initializing embedding LLM '%s' ",config.embeddings_model)
 
-    return JinaEmbeddings( model_name = config.embeddings_model)
+    return JinaEmbeddings(\n        model_name=config.embeddings_model,\n        jina_api_key=config.JINA_API_KEY,\n    )
